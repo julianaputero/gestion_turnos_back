@@ -7,6 +7,7 @@ const PAGO_FIELDS = {
   medio: true,
   referencia: true,
   fechaPago: true,
+  facturado: true,
   comprobanteNombre: true,
   comprobanteTipo: true,
   comprobanteBytes: true,
@@ -86,9 +87,9 @@ function findTurnoConPago(turnoId) {
   });
 }
 
-async function createPago({ turnoId, monto, medio, referencia, fechaPago }) {
+async function createPago({ turnoId, monto, medio, referencia, fechaPago, facturado }) {
   const pago = await prisma.pago.create({
-    data: { turnoId, monto, medio, referencia, fechaPago },
+    data: { turnoId, monto, medio, referencia, fechaPago, facturado },
     select: PAGO_FIELDS,
   });
   return toPago(pago);
@@ -113,6 +114,14 @@ async function deletePago(turnoId) {
   return { comprobanteKey: pago.comprobanteKey };
 }
 
+/** Marca el pago del turno como facturado o no. Devuelve el pago, o null si no tiene. */
+async function setFacturado(turnoId, facturado) {
+  const { count } = await prisma.pago.updateMany({ where: { turnoId }, data: { facturado } });
+  if (!count) return null;
+  const pago = await prisma.pago.findUnique({ where: { turnoId }, select: PAGO_FIELDS });
+  return toPago(pago);
+}
+
 /** Guarda (o reemplaza, con `null` quita) los datos del archivo del comprobante. */
 async function setComprobante(turnoId, archivo) {
   const pago = await prisma.pago.update({
@@ -135,4 +144,5 @@ module.exports = {
   findPago,
   deletePago,
   setComprobante,
+  setFacturado,
 };

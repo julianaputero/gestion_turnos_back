@@ -7,6 +7,7 @@ const {
   findPago,
   deletePago,
   setComprobante,
+  setFacturado,
 } = require('../data/cobros.repository');
 const storage = require('../storage');
 const { recibirComprobante } = require('../middleware/upload');
@@ -35,9 +36,11 @@ function parseDate(value) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+const FACTURADO_INVALIDO = 'El campo "facturado" tiene que ser true o false.';
+
 /** Valida el body del pago. Devuelve `{ data }` o `{ error }`. */
 function parsePago(body) {
-  const { monto, medio, referencia, fechaPago } = body ?? {};
+  const { monto, medio, referencia, fechaPago, facturado = false } = body ?? {};
 
   if (typeof monto !== 'number' || !Number.isFinite(monto) || monto <= 0 || monto > PAGO_MONTO_MAX) {
     return { error: 'Indicá un monto válido, mayor a cero.' };
@@ -52,12 +55,17 @@ function parsePago(body) {
   if (ref && ref.length > PAGO_REFERENCIA_MAX) {
     return { error: `La referencia no puede superar ${PAGO_REFERENCIA_MAX} caracteres.` };
   }
+  if (typeof facturado !== 'boolean') {
+    return { error: FACTURADO_INVALIDO };
+  }
   const fecha = typeof fechaPago === 'string' && FECHA_REGEX.test(fechaPago) ? parseDate(fechaPago) : null;
   if (!fecha) {
     return { error: 'Indicá la fecha del pago.' };
   }
 
-  return { data: { monto: Math.round(monto * 100) / 100, medio, referencia: ref, fechaPago: fecha } };
+  return {
+    data: { monto: Math.round(monto * 100) / 100, medio, referencia: ref, fechaPago: fecha, facturado },
+  };
 }
 
 /** GET /api/cobros?desde=ISO&hasta=ISO — turnos ya atendidos en el rango, por profesional. */
@@ -80,7 +88,7 @@ router.get('/', async (req, res) => {
 
 /**
  * POST /api/cobros/:turnoId/pago — registra el pago del turno.
- * Body: { monto, medio, referencia?, fechaPago: "YYYY-MM-DD" }
+ * Body: { monto, medio, referencia?, fechaPago: "YYYY-MM-DD", facturado? (default false) }
  */
 router.post('/:turnoId/pago', async (req, res) => {
   const { data, error } = parsePago(req.body);
@@ -92,6 +100,16 @@ router.post('/:turnoId/pago', async (req, res) => {
 
   const pago = await createPago({ turnoId: turno.id, ...data });
   return res.status(201).json({ pago });
+});
+
+/** PATCH /api/cobros/:turnoId/pago — cambia si el pago está facturado. Body: { facturado } */
+router.patch('/:turnoId/pago', async (req, res) => {
+  const { facturado } = req.body ?? {};
+  if (typeof facturado !== 'boolean') return res.status(400).json({ message: FACTURADO_INVALIDO });
+
+  const pago = await setFacturado(req.params.turnoId, facturado);
+  if (!pago) return res.status(404).json({ message: 'Ese turno no tiene un pago cargado.' });
+  return res.json({ pago });
 });
 
 /** DELETE /api/cobros/:turnoId/pago — anula el pago (y borra su comprobante, si tenía). */

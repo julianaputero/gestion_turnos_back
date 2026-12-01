@@ -205,6 +205,8 @@ model Pago {
   /// Número de operación o referencia del comprobante (ej. "TR-982103").
   referencia String?
   fechaPago  DateTime  @map("fecha_pago") @db.Date
+  /// Si ya se emitió la factura de este pago. Se marca al registrar o después.
+  facturado  Boolean   @default(false)
 
   /// Archivo del comprobante (opcional). La clave es la ruta dentro del almacenamiento
   /// (carpeta local o Cloudflare R2, según STORAGE_DRIVER); el archivo no vive en la base.

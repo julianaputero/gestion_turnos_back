@@ -35,7 +35,9 @@ async function getReporteMensual(profesionalId, { desde, hasta }) {
           fin: true,
           confirmado: true,
           paciente: { select: { id: true, nombre: true, apellido: true, cobertura: true } },
-          pago: { select: { monto: true, medio: true, referencia: true, fechaPago: true } },
+          pago: {
+            select: { monto: true, medio: true, referencia: true, fechaPago: true, facturado: true },
+          },
         },
       },
     },
@@ -63,6 +65,8 @@ async function getReporteMensual(profesionalId, { desde, hasta }) {
 
   const porEstado = (estado) => turnos.filter((turno) => turno.estado === estado);
   const cobrados = porEstado(REPORTE_ESTADOS_TURNO.cobrado);
+  /** Facturado = cobrados con factura emitida (también están sumados en "cobrado"). */
+  const facturados = cobrados.filter((turno) => turno.pago.facturado);
   /** Pendiente = todo turno del mes sin cobrar (ya realizado o por realizar). */
   const pendientes = turnos.filter((turno) => turno.estado !== REPORTE_ESTADOS_TURNO.cobrado);
 
@@ -79,6 +83,7 @@ async function getReporteMensual(profesionalId, { desde, hasta }) {
       realizados: turnos.filter((turno) => turno.inicio < ahora).length,
       confirmados: turnos.filter((turno) => turno.confirmado).length,
       cobrado: { cantidad: cobrados.length, monto: sumar(cobrados) },
+      facturado: { cantidad: facturados.length, monto: sumar(facturados) },
       pendiente: { cantidad: pendientes.length, monto: sumar(pendientes) },
     },
     turnos,

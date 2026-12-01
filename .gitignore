@@ -2,3 +2,5 @@ node_modules/
 .env
 # Archivos subidos (comprobantes) con STORAGE_DRIVER=local
 uploads/
+# Credenciales locales (nunca al repo)
+credenciales*.txt

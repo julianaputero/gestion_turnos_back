@@ -49,7 +49,6 @@ Todo se configura con variables de entorno en `back-end/.env`. Ese archivo **no 
 | `PORT` | No | Puerto del servidor. Por defecto `3000`. |
 | `CORS_ORIGIN` | No | Origen permitido para el front-end. Por defecto `http://localhost:4200`. |
 | `SEED_GESTION_NOMBRE` / `_EMAIL` / `_PASSWORD` | No | Cuenta de Gestión que crea `npm run db:seed`. |
-| `SEED_PROFESIONAL_NOMBRE` / `_EMAIL` / `_PASSWORD` | No | Cuenta de Profesional de prueba que crea `npm run db:seed`. |
 
 ## Scripts
 
@@ -232,7 +231,7 @@ back-end/
 ├── prisma/
 │   ├── schema.prisma            # Modelo de datos
 │   ├── migrations/              # Historial de migraciones (versionado)
-│   └── seed.js                  # Usuarios iniciales desde variables SEED_*
+│   └── seed.js                  # Cuenta de Gestión desde variables SEED_GESTION_*
 └── src/
     ├── app.js                   # Express: CORS, JSON y rutas
     ├── config/env.js            # Carga de .env (dotenv)
