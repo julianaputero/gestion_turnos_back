@@ -4,9 +4,6 @@ const { HONORARIO_MAX } = require('./profesionales.constants');
 const MEDIOS_PAGO = {
   transferencia: 'transferencia',
   efectivo: 'efectivo',
-  mercadoPago: 'mercado_pago',
-  tarjeta: 'tarjeta',
-  otro: 'otro',
 };
 
 /** Largo máximo de la referencia del comprobante. */

@@ -2,13 +2,18 @@ const prisma = require('./prisma');
 const { USER_ROLES } = require('../constants/roles.constants');
 const { TIPOS_MENSAJE } = require('../constants/mensajes.constants');
 const { RECORDATORIO_HORAS_DEFAULT } = require('../constants/profesionales.constants');
-const { TIPOS_TAREA, TAREAS_COBRO_DIAS_ATRAS } = require('../constants/tareas.constants');
+const {
+  TIPOS_TAREA,
+  ESTADOS_TAREA,
+  TAREAS_COBRO_DIAS_ATRAS,
+} = require('../constants/tareas.constants');
 const {
   SEMAFORO,
   PANEL_TURNOS_PROXIMOS_DIAS,
   SEMAFORO_COBRO_DIAS_ROJO,
 } = require('../constants/panel.constants');
 const { listTareas } = require('./tareas.repository');
+const { getReporteMensual } = require('./reportes.repository');
 
 const HORA_MS = 60 * 60 * 1000;
 const DIA_MS = 24 * HORA_MS;
@@ -18,13 +23,22 @@ const TURNO_LISTA_SELECT = {
   id: true,
   inicio: true,
   fin: true,
+  confirmado: true,
   paciente: { select: { id: true, nombre: true, apellido: true, telefono: true } },
-  pago: { select: { monto: true } },
   mensajes: {
     where: { tipo: TIPOS_MENSAJE.recordatorioTurno },
     orderBy: { enviadoAt: 'desc' },
     take: 1,
     select: { enviadoAt: true },
+  },
+  /** Tarea de recordatorio cerrada a mano en el Motor de Tareas ("Marcar lista"). */
+  tareas: {
+    where: {
+      tipo: TIPOS_TAREA.recordatorioTurno,
+      estado: ESTADOS_TAREA.completada,
+      completadaPorId: { not: null },
+    },
+    select: { id: true },
   },
 };
 
@@ -33,12 +47,13 @@ const toNumber = (decimal) => (decimal === null || decimal === undefined ? null 
 /**
  * Resumen de un profesional para el "Dashboard por Profesional":
  * - `profesional`: datos de su ficha (especialidad, matrícula, honorario).
- * - `kpis` del período [mesDesde, mesHasta): pacientes atendidos (distintos, con turnos que
- *   ya empezaron), cobrado y pendiente (de esos turnos atendidos) y turnos agendados.
+ * - `kpis` del período [mesDesde, mesHasta): el mismo resumen que el Reporte mensual
+ *   (cobrado, pendiente = todo lo del mes sin cobrar, turnos agendados, ya realizados y
+ *   confirmados), calculado por `getReporteMensual` para que los números coincidan siempre.
  * - `recordatorios`: todos los turnos de hoy (desde `hoyDesde`) y, si el profesional pidió
  *   más anticipación en su ficha (`horasAntes`), también los que empiezan hasta
- *   `ahora + horasAntes`. Cada uno con su monto, estado de pago y si ya se envió el
- *   recordatorio de ese turno.
+ *   `ahora + horasAntes`. Cada uno con si está confirmado y si ya se envió el
+ *   recordatorio de ese turno (o si se marcó como listo a mano en el Motor de Tareas).
  * Devuelve null si el profesional no existe.
  */
 async function getDashboardProfesional(id, { mesDesde, mesHasta, hoyDesde, hoyHasta }) {
@@ -66,11 +81,8 @@ async function getDashboardProfesional(id, { mesDesde, mesHasta, hoyDesde, hoyHa
     Math.max(hoyHasta.getTime(), ahora.getTime() + horasAntes * HORA_MS),
   );
 
-  const [turnosMes, turnosRecordatorio] = await Promise.all([
-    prisma.turno.findMany({
-      where: { profesionalId: id, inicio: { gte: mesDesde, lt: mesHasta } },
-      select: { inicio: true, pacienteId: true, pago: { select: { monto: true } } },
-    }),
+  const [reporteMes, turnosRecordatorio] = await Promise.all([
+    getReporteMensual(id, { desde: mesDesde, hasta: mesHasta }),
     prisma.turno.findMany({
       where: { profesionalId: id, inicio: { gte: hoyDesde, lt: limiteRecordatorios } },
       orderBy: { inicio: 'asc' },
@@ -78,19 +90,16 @@ async function getDashboardProfesional(id, { mesDesde, mesHasta, hoyDesde, hoyHa
     }),
   ]);
 
-  const toTurnoLista = ({ id: turnoId, inicio, fin, paciente, pago, mensajes }) => ({
+  const toTurnoLista = ({ id: turnoId, inicio, fin, confirmado, paciente, mensajes, tareas }) => ({
     turnoId,
     inicio,
     fin,
+    confirmado,
     paciente,
-    monto: pago ? Number(pago.monto) : honorarioBase,
-    pagado: pago !== null,
     recordatorioEnviadoAt: mensajes[0]?.enviadoAt ?? null,
+    // Así coincide con el Motor de Tareas: "Marcar lista" también cuenta como hecho.
+    recordatorioMarcadoListo: !mensajes.length && tareas.length > 0,
   });
-
-  const atendidos = turnosMes.filter((turno) => turno.inicio < ahora);
-  const cobrado = atendidos.reduce((total, t) => total + (t.pago ? Number(t.pago.monto) : 0), 0);
-  const pendiente = atendidos.reduce((total, t) => total + (t.pago ? 0 : (honorarioBase ?? 0)), 0);
 
   return {
     profesional: {
@@ -100,13 +109,7 @@ async function getDashboardProfesional(id, { mesDesde, mesHasta, hoyDesde, hoyHa
       matricula: user.profesional?.matricula ?? null,
       honorarioBase,
     },
-    kpis: {
-      pacientesAtendidos: new Set(atendidos.map((turno) => turno.pacienteId)).size,
-      cobrado,
-      pendiente,
-      pendientesCantidad: atendidos.filter((turno) => !turno.pago).length,
-      turnosMes: turnosMes.length,
-    },
+    kpis: reporteMes.resumen,
     recordatorios: {
       horasAntes,
       turnos: turnosRecordatorio.map(toTurnoLista),

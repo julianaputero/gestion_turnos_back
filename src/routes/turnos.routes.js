@@ -5,7 +5,7 @@ const {
   findOverlappingTurno,
   findProximoTurno,
   createTurno,
-  updateHorario,
+  updateTurno,
   deleteTurno,
 } = require('../data/turnos.repository');
 const { findPacienteById, isProfesionalAsignado } = require('../data/pacientes.repository');
@@ -26,6 +26,7 @@ function formatHora(date) {
 }
 
 const HORARIO_INVALIDO = 'Indicá un horario válido: el fin tiene que ser posterior al inicio.';
+const CONFIRMADO_INVALIDO = 'El campo "confirmado" tiene que ser true o false.';
 
 /**
  * Mensaje de error si el horario choca con otro turno; si no, null. Choca si:
@@ -84,11 +85,18 @@ router.get('/proximo', requireGestion, async (req, res) => {
   return res.json({ turno: await findProximoTurno({ pacienteId, profesionalId }) });
 });
 
-/** POST /api/turnos — Body: { pacienteId, profesionalId, inicio: ISO, fin: ISO, notas? } */
+/**
+ * POST /api/turnos
+ * Body: { pacienteId, profesionalId, inicio: ISO, fin: ISO, notas?, confirmado? (default false) }
+ */
 router.post('/', requireGestion, async (req, res) => {
-  const { pacienteId, profesionalId, notas } = req.body ?? {};
+  const { pacienteId, profesionalId, notas, confirmado = false } = req.body ?? {};
   const inicio = parseDate(req.body?.inicio);
   const fin = parseDate(req.body?.fin);
+
+  if (typeof confirmado !== 'boolean') {
+    return res.status(400).json({ message: CONFIRMADO_INVALIDO });
+  }
 
   if (typeof pacienteId !== 'string' || typeof profesionalId !== 'string') {
     return res.status(400).json({ message: 'Elegí un paciente y un profesional.' });
@@ -125,16 +133,30 @@ router.post('/', requireGestion, async (req, res) => {
     inicio,
     fin,
     notas: typeof notas === 'string' && notas.trim() ? notas.trim() : null,
+    confirmado,
   });
   return res.status(201).json({ turno });
 });
 
-/** PATCH /api/turnos/:id — cambia el horario. Body: { inicio: ISO, fin: ISO } */
+/**
+ * PATCH /api/turnos/:id — cambia el horario y/o la confirmación.
+ * Body: { inicio?: ISO, fin?: ISO, confirmado?: boolean } (el horario va completo: inicio y fin).
+ */
 router.patch('/:id', requireGestion, async (req, res) => {
-  const inicio = parseDate(req.body?.inicio);
-  const fin = parseDate(req.body?.fin);
+  const body = req.body ?? {};
+  const cambiaHorario = body.inicio !== undefined || body.fin !== undefined;
+  const { confirmado } = body;
 
-  if (!inicio || !fin || fin <= inicio) {
+  if (confirmado !== undefined && typeof confirmado !== 'boolean') {
+    return res.status(400).json({ message: CONFIRMADO_INVALIDO });
+  }
+  if (!cambiaHorario && confirmado === undefined) {
+    return res.status(400).json({ message: 'No hay cambios para guardar.' });
+  }
+
+  const inicio = cambiaHorario ? parseDate(body.inicio) : undefined;
+  const fin = cambiaHorario ? parseDate(body.fin) : undefined;
+  if (cambiaHorario && (!inicio || !fin || fin <= inicio)) {
     return res.status(400).json({ message: HORARIO_INVALIDO });
   }
 
@@ -143,18 +165,20 @@ router.patch('/:id', requireGestion, async (req, res) => {
     return res.status(404).json({ message: 'El turno no existe.' });
   }
 
-  const choque = await overlapMessage({
-    profesionalId: turno.profesionalId,
-    pacienteId: turno.pacienteId,
-    inicio,
-    fin,
-    excludeId: turno.id,
-  });
-  if (choque) {
-    return res.status(409).json({ message: choque });
+  if (cambiaHorario) {
+    const choque = await overlapMessage({
+      profesionalId: turno.profesionalId,
+      pacienteId: turno.pacienteId,
+      inicio,
+      fin,
+      excludeId: turno.id,
+    });
+    if (choque) {
+      return res.status(409).json({ message: choque });
+    }
   }
 
-  return res.json({ turno: await updateHorario(turno.id, { inicio, fin }) });
+  return res.json({ turno: await updateTurno(turno.id, { inicio, fin, confirmado }) });
 });
 
 /** DELETE /api/turnos/:id */

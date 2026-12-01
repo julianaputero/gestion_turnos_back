@@ -1,6 +1,6 @@
-# TurnosPro — Back-end
+# Nexsal — Back-end
 
-API REST de **TurnosPro**, el sistema de gestión de turnos para profesionales de la salud. La consume el front-end Angular de `../front-end`.
+API REST de **Nexsal**, el sistema de gestión de turnos para profesionales de la salud. La consume el front-end Angular de `../front-end`.
 
 **Stack:** Node.js + Express 5 (JavaScript, CommonJS) · PostgreSQL · Prisma 6 · bcryptjs.
 

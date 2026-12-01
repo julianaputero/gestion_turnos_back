@@ -6,6 +6,7 @@ const TURNO_FIELDS = {
   inicio: true,
   fin: true,
   notas: true,
+  confirmado: true,
   paciente: { select: { id: true, nombre: true, apellido: true } },
   profesional: { select: { id: true, nombre: true } },
 };
@@ -58,15 +59,20 @@ function findProximoTurno({ pacienteId, profesionalId }) {
   });
 }
 
-function createTurno({ pacienteId, profesionalId, inicio, fin, notas }) {
+function createTurno({ pacienteId, profesionalId, inicio, fin, notas, confirmado }) {
   return prisma.turno.create({
-    data: { pacienteId, profesionalId, inicio, fin, notas },
+    data: { pacienteId, profesionalId, inicio, fin, notas, confirmado },
     select: TURNO_FIELDS,
   });
 }
 
-function updateHorario(id, { inicio, fin }) {
-  return prisma.turno.update({ where: { id }, data: { inicio, fin }, select: TURNO_FIELDS });
+/** Actualiza el horario y/o la confirmación (los campos `undefined` no se tocan). */
+function updateTurno(id, { inicio, fin, confirmado }) {
+  return prisma.turno.update({
+    where: { id },
+    data: { inicio, fin, confirmado },
+    select: TURNO_FIELDS,
+  });
 }
 
 /** Borra el turno (y su pago, en cascada) y el archivo del comprobante si tenía. */
@@ -85,6 +91,6 @@ module.exports = {
   findOverlappingTurno,
   findProximoTurno,
   createTurno,
-  updateHorario,
+  updateTurno,
   deleteTurno,
 };

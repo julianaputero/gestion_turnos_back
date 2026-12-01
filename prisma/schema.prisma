@@ -123,6 +123,8 @@ model Turno {
   inicio        DateTime
   fin           DateTime
   notas         String?
+  /// Si el paciente confirmó que viene. Se elige al agendar (por defecto no) y se cambia al editar.
+  confirmado    Boolean  @default(false)
   profesionalId String   @map("profesional_id")
   pacienteId    String   @map("paciente_id")
   createdAt     DateTime @default(now()) @map("created_at")
@@ -191,9 +193,6 @@ model Mensaje {
 enum MedioPago {
   transferencia
   efectivo
-  mercado_pago
-  tarjeta
-  otro
 }
 
 /// Pago de un turno (uno por turno), cargado a mano por Gestión con los datos del comprobante.

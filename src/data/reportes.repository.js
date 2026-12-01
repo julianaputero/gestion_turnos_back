@@ -1,6 +1,5 @@
 const prisma = require('./prisma');
 const { USER_ROLES } = require('../constants/roles.constants');
-const { MEDIOS_PAGO } = require('../constants/cobros.constants');
 const { REPORTE_ESTADOS_TURNO } = require('../constants/reportes.constants');
 
 const toNumber = (decimal) => (decimal === null || decimal === undefined ? null : Number(decimal));
@@ -15,6 +14,8 @@ const sumar = (lista) => Math.round(lista.reduce((total, t) => total + (t.monto 
  * - Un turno con pago está "cobrado" (por su monto real).
  * - Un turno que ya empezó sin pago está "pendiente", valorizado al honorario base actual.
  * - Un turno futuro sin pago está "agendado"; su monto estimado también es el honorario base.
+ *
+ * En el resumen, "pendiente" junta los pendientes y los agendados: todo lo del mes sin cobrar.
  *
  * Devuelve null si el profesional no existe.
  */
@@ -32,6 +33,7 @@ async function getReporteMensual(profesionalId, { desde, hasta }) {
           id: true,
           inicio: true,
           fin: true,
+          confirmado: true,
           paciente: { select: { id: true, nombre: true, apellido: true, cobertura: true } },
           pago: { select: { monto: true, medio: true, referencia: true, fechaPago: true } },
         },
@@ -43,7 +45,7 @@ async function getReporteMensual(profesionalId, { desde, hasta }) {
   const ahora = new Date();
   const honorarioBase = toNumber(user.profesional?.honorarioBase ?? null);
 
-  const turnos = user.turnos.map(({ id, inicio, fin, paciente, pago }) => {
+  const turnos = user.turnos.map(({ id, inicio, fin, confirmado, paciente, pago }) => {
     let estado = REPORTE_ESTADOS_TURNO.agendado;
     if (pago) estado = REPORTE_ESTADOS_TURNO.cobrado;
     else if (inicio < ahora) estado = REPORTE_ESTADOS_TURNO.pendiente;
@@ -51,6 +53,7 @@ async function getReporteMensual(profesionalId, { desde, hasta }) {
       id,
       inicio,
       fin,
+      confirmado,
       paciente,
       estado,
       monto: pago ? toNumber(pago.monto) : honorarioBase,
@@ -60,15 +63,8 @@ async function getReporteMensual(profesionalId, { desde, hasta }) {
 
   const porEstado = (estado) => turnos.filter((turno) => turno.estado === estado);
   const cobrados = porEstado(REPORTE_ESTADOS_TURNO.cobrado);
-  const pendientes = porEstado(REPORTE_ESTADOS_TURNO.pendiente);
-  const agendados = porEstado(REPORTE_ESTADOS_TURNO.agendado);
-
-  const cobradoPorMedio = Object.values(MEDIOS_PAGO)
-    .map((medio) => {
-      const delMedio = cobrados.filter((turno) => turno.pago.medio === medio);
-      return { medio, cantidad: delMedio.length, monto: sumar(delMedio) };
-    })
-    .filter((item) => item.cantidad > 0);
+  /** Pendiente = todo turno del mes sin cobrar (ya realizado o por realizar). */
+  const pendientes = turnos.filter((turno) => turno.estado !== REPORTE_ESTADOS_TURNO.cobrado);
 
   return {
     profesional: {
@@ -81,12 +77,9 @@ async function getReporteMensual(profesionalId, { desde, hasta }) {
     resumen: {
       turnos: turnos.length,
       realizados: turnos.filter((turno) => turno.inicio < ahora).length,
-      pacientes: new Set(turnos.map((turno) => turno.paciente.id)).size,
+      confirmados: turnos.filter((turno) => turno.confirmado).length,
       cobrado: { cantidad: cobrados.length, monto: sumar(cobrados) },
       pendiente: { cantidad: pendientes.length, monto: sumar(pendientes) },
-      agendado: { cantidad: agendados.length, monto: sumar(agendados) },
-      total: sumar(turnos),
-      cobradoPorMedio,
     },
     turnos,
   };
